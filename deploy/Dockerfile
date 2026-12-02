@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY package.json bun.lock* package-lock.json* ./
-RUN npm ci --omit=dev || npm install --omit=dev
+RUN npm install --omit=dev || npm install --omit=dev
 
 COPY . .
 RUN npm run build
