@@ -55,6 +55,32 @@ export default defineConfig(() => {
         },
       }),
       {
+        name: 'safe-pwa-dev-sw',
+        apply: 'serve',
+        transform(_code, id) {
+          if (id.includes('pwa-entry-point-loaded')) {
+            return `
+function registerDevSW() {
+  if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    const register = () => {
+      navigator.serviceWorker
+        .register('/dev-sw.js?dev-sw', { scope: '/', type: 'module' })
+        .catch(() => {});
+    };
+    if (document.readyState === 'complete') {
+      register();
+    } else {
+      window.addEventListener('load', register, { once: true });
+    }
+  }
+}
+export default registerDevSW;
+`;
+          }
+          return null;
+        },
+      },
+      {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
         closeBundle(error?: Error): void {
