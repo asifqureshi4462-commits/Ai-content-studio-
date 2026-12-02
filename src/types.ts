@@ -114,3 +114,50 @@ export interface SeoMetadataItem {
   quality_checks_json: string | null;
   updated_at: string;
 }
+
+export interface GlobalSearchProject {
+  id: number;
+  title: string;
+  topic: string | null;
+  language: string;
+  target_platforms: string;
+  status: string;
+  updated_at: string;
+}
+
+export interface GlobalSearchTopic {
+  id: number;
+  title: string;
+  platform: string;
+  priority: string;
+  status: string;
+  language: string;
+  summary: string;
+  created_at: string;
+  topicKind: 'recommendation' | 'deep_research';
+}
+
+export interface GlobalSearchTask {
+  id: string;
+  taskKind: 'publish_job' | 'calendar_slot' | 'problem';
+  targetSection: NavSection;
+  projectId: number | null;
+  title: string;
+  subtitle: string;
+  status: string;
+}
+
+export interface GlobalSearchCompetitor {
+  id: number;
+  channel_name: string;
+  platform: string;
+  profile_url: string;
+}
+
+export interface GlobalSearchResponse {
+  query: string;
+  projects: GlobalSearchProject[];
+  topics: GlobalSearchTopic[];
+  tasks: GlobalSearchTask[];
+  competitors: GlobalSearchCompetitor[];
+}

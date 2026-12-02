@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { AuthGate } from './components/AuthGate.tsx';
+import { GlobalSearchModal } from './components/GlobalSearchModal.tsx';
 import { Layout } from './components/Layout.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { OnboardingFlow } from './components/OnboardingFlow.tsx';
@@ -51,7 +52,20 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -238,17 +252,28 @@ export default function App() {
       )}
 
       {!showSplash && user && (
-        <Layout
-          activeSection={activeSection}
-          onSelectSection={setActiveSection}
-          user={user}
-          darkMode={darkMode}
-          onToggleTheme={() => setDarkMode((d) => !d)}
-          onLogout={handleLogout}
-          unreadNotifications={unreadNotifications}
-        >
-          {renderSection()}
-        </Layout>
+        <>
+          <Layout
+            activeSection={activeSection}
+            onSelectSection={setActiveSection}
+            user={user}
+            darkMode={darkMode}
+            onToggleTheme={() => setDarkMode((d) => !d)}
+            onLogout={handleLogout}
+            onOpenSearch={() => setSearchOpen(true)}
+            unreadNotifications={unreadNotifications}
+          >
+            {renderSection()}
+          </Layout>
+          <GlobalSearchModal
+            open={searchOpen}
+            onClose={() => setSearchOpen(false)}
+            onNavigate={(section, projectId) => {
+              if (projectId) setSelectedProjectId(projectId);
+              setActiveSection(section);
+            }}
+          />
+        </>
       )}
 
       <OfflineIndicator />

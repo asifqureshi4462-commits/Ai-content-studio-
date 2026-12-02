@@ -480,3 +480,48 @@ describe('6. AI Provider Failover, Error Classification & Notifications', () => 
     assert.ok(list.json.notifications.some((n: any) => n.id === dispatch.notificationId));
   });
 });
+
+describe('7. Global Studio Search', () => {
+  it('requires auth, finds projects/topics/tasks across the studio, and escapes SQL wildcards', async () => {
+    const unauth = await api('/search?q=Hinglish');
+    assert.equal(unauth.status, 401);
+
+    const owner = db.prepare(`SELECT id FROM users LIMIT 1`).get() as { id: number };
+    db.prepare(`
+      INSERT INTO topic_recommendations (
+        user_id, topic_title, explanation, why_relevant, supporting_evidence,
+        target_audience, recommended_platform, recommended_format, suggested_hook,
+        suggested_structure, suggested_duration, seo_opportunity, priority, language
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'high', 'Hinglish')
+    `).run(
+      owner.id,
+      'Hinglish Creator Automation Breakdown',
+      'Detailed Hinglish breakdown for mobile-first creators.',
+      'Strong search demand across India tier-1/2 creators.',
+      'Observed retention lift on workflow walkthroughs.',
+      'Mobile creators',
+      'youtube',
+      'Long-form video',
+      'Stop editing captions manually every evening.',
+      'Hook -> Demo -> Metrics -> CTA',
+      '8-10 min',
+      'hinglish creator automation'
+    );
+
+    const res = await api('/search?q=Hinglish', { token: ownerToken });
+    assert.equal(res.status, 200);
+    assert.ok(res.json.projects.some((p: any) => p.title === 'Hinglish AI Workflow Test'));
+    assert.ok(res.json.topics.some((t: any) => t.title === 'Hinglish Creator Automation Breakdown'));
+
+    const ytRes = await api('/search?q=youtube', { token: ownerToken });
+    assert.equal(ytRes.status, 200);
+    assert.ok(ytRes.json.tasks.some((t: any) => t.taskKind === 'publish_job' || t.taskKind === 'calendar_slot'));
+
+    // Raw SQL wildcard '%' must be escaped so it does not falsely match unrelated rows
+    const wildcardRes = await api('/search?q=%25', { token: ownerToken });
+    assert.equal(wildcardRes.status, 200);
+    assert.equal(wildcardRes.json.projects.length, 0);
+    assert.equal(wildcardRes.json.topics.length, 0);
+  });
+});
+

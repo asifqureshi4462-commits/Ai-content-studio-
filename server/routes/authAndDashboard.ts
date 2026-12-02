@@ -523,5 +523,178 @@ export function createAuthAndDashboardRouter(db: DatabaseSync, requireAuth: any)
     });
   }
 
+  // Global Studio Search across projects, topics, tasks, and competitors
+  router.get('/search', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userId = req.authUser!.id;
+    const rawQ = String(req.query.q || '').trim().slice(0, 120);
+    const escaped = rawQ.replace(/[\\%_]/g, (m) => `\\${m}`);
+    const like = `%${escaped}%`;
+    const hasQuery = rawQ.length > 0;
+
+    const projects = hasQuery
+      ? db.prepare(`
+          SELECT id, title, topic, language, target_platforms, status, updated_at
+          FROM content_projects
+          WHERE user_id = ?
+            AND (title LIKE ? ESCAPE '\\' OR COALESCE(topic, '') LIKE ? ESCAPE '\\' OR status LIKE ? ESCAPE '\\' OR language LIKE ? ESCAPE '\\')
+          ORDER BY updated_at DESC, id DESC
+          LIMIT 8
+        `).all(userId, like, like, like, like)
+      : db.prepare(`
+          SELECT id, title, topic, language, target_platforms, status, updated_at
+          FROM content_projects
+          WHERE user_id = ?
+          ORDER BY updated_at DESC, id DESC
+          LIMIT 5
+        `).all(userId);
+
+    const recTopics = hasQuery
+      ? db.prepare(`
+          SELECT id, topic_title AS title, recommended_platform AS platform, priority, status, language, explanation AS summary, created_at
+          FROM topic_recommendations
+          WHERE user_id = ?
+            AND (topic_title LIKE ? ESCAPE '\\' OR explanation LIKE ? ESCAPE '\\' OR recommended_platform LIKE ? ESCAPE '\\' OR seo_opportunity LIKE ? ESCAPE '\\')
+          ORDER BY id DESC
+          LIMIT 6
+        `).all(userId, like, like, like, like)
+      : db.prepare(`
+          SELECT id, topic_title AS title, recommended_platform AS platform, priority, status, language, explanation AS summary, created_at
+          FROM topic_recommendations
+          WHERE user_id = ?
+          ORDER BY id DESC
+          LIMIT 4
+        `).all(userId);
+
+    const deepJobs = hasQuery
+      ? db.prepare(`
+          SELECT id, query AS title, status, created_at
+          FROM deep_research_jobs
+          WHERE user_id = ? AND query LIKE ? ESCAPE '\\'
+          ORDER BY id DESC
+          LIMIT 3
+        `).all(userId, like)
+      : [];
+
+    const topics = [
+      ...(recTopics as any[]).map((t) => ({ ...t, topicKind: 'recommendation' })),
+      ...(deepJobs as any[]).map((d) => ({
+        id: d.id,
+        title: d.title,
+        platform: 'Deep Research',
+        priority: 'high',
+        status: d.status,
+        language: 'Research',
+        summary: 'Autonomous research briefing',
+        created_at: d.created_at,
+        topicKind: 'deep_research',
+      })),
+    ];
+
+    const publishJobs = hasQuery
+      ? db.prepare(`
+          SELECT j.id, j.project_id, COALESCE(NULLIF(j.approved_title, ''), p.title) AS title,
+                 j.platform, j.status, j.scheduled_for_iso AS scheduled_at
+          FROM publishing_jobs j
+          JOIN content_projects p ON p.id = j.project_id
+          WHERE j.user_id = ?
+            AND (COALESCE(j.approved_title, '') LIKE ? ESCAPE '\\' OR p.title LIKE ? ESCAPE '\\' OR j.platform LIKE ? ESCAPE '\\' OR j.status LIKE ? ESCAPE '\\')
+          ORDER BY j.id DESC
+          LIMIT 6
+        `).all(userId, like, like, like, like)
+      : db.prepare(`
+          SELECT j.id, j.project_id, COALESCE(NULLIF(j.approved_title, ''), p.title) AS title,
+                 j.platform, j.status, j.scheduled_for_iso AS scheduled_at
+          FROM publishing_jobs j
+          JOIN content_projects p ON p.id = j.project_id
+          WHERE j.user_id = ?
+          ORDER BY j.id DESC
+          LIMIT 4
+        `).all(userId);
+
+    const calendarSlots = hasQuery
+      ? db.prepare(`
+          SELECT c.id, c.project_id, p.title, c.platform, c.scheduled_date, c.scheduled_time, c.approved_by_owner
+          FROM content_calendar c
+          JOIN content_projects p ON p.id = c.project_id
+          WHERE c.user_id = ?
+            AND (p.title LIKE ? ESCAPE '\\' OR c.platform LIKE ? ESCAPE '\\' OR c.scheduled_date LIKE ? ESCAPE '\\')
+          ORDER BY c.scheduled_date DESC, c.id DESC
+          LIMIT 5
+        `).all(userId, like, like, like)
+      : db.prepare(`
+          SELECT c.id, c.project_id, p.title, c.platform, c.scheduled_date, c.scheduled_time, c.approved_by_owner
+          FROM content_calendar c
+          JOIN content_projects p ON p.id = c.project_id
+          WHERE c.user_id = ?
+          ORDER BY c.scheduled_date DESC, c.id DESC
+          LIMIT 3
+        `).all(userId);
+
+    const problems = hasQuery
+      ? db.prepare(`
+          SELECT id, problem_name AS title, platform, severity, status, created_at
+          FROM detected_problems
+          WHERE user_id = ?
+            AND (problem_name LIKE ? ESCAPE '\\' OR platform LIKE ? ESCAPE '\\' OR recommended_solution LIKE ? ESCAPE '\\')
+          ORDER BY id DESC
+          LIMIT 5
+        `).all(userId, like, like, like)
+      : db.prepare(`
+          SELECT id, problem_name AS title, platform, severity, status, created_at
+          FROM detected_problems
+          WHERE user_id = ? AND status = 'open'
+          ORDER BY id DESC
+          LIMIT 3
+        `).all(userId);
+
+    const tasks = [
+      ...(publishJobs as any[]).map((j) => ({
+        id: `pub-${j.id}`,
+        taskKind: 'publish_job',
+        targetSection: 'publishing',
+        projectId: j.project_id,
+        title: j.title,
+        subtitle: `${j.platform} · ${j.scheduled_at || 'Manual trigger'}`,
+        status: j.status,
+      })),
+      ...(calendarSlots as any[]).map((c) => ({
+        id: `cal-${c.id}`,
+        taskKind: 'calendar_slot',
+        targetSection: 'calendar',
+        projectId: c.project_id,
+        title: c.title,
+        subtitle: `${c.platform} · ${c.scheduled_date} ${c.scheduled_time} IST`,
+        status: c.approved_by_owner ? 'approved' : 'pending_approval',
+      })),
+      ...(problems as any[]).map((pr) => ({
+        id: `prob-${pr.id}`,
+        taskKind: 'problem',
+        targetSection: 'problems',
+        projectId: null,
+        title: pr.title,
+        subtitle: `${pr.platform} · ${pr.severity} severity`,
+        status: pr.status,
+      })),
+    ];
+
+    const competitors = hasQuery
+      ? db.prepare(`
+          SELECT id, channel_name, platform, profile_url
+          FROM competitor_profiles
+          WHERE user_id = ? AND (channel_name LIKE ? ESCAPE '\\' OR platform LIKE ? ESCAPE '\\' OR COALESCE(observed_summary, '') LIKE ? ESCAPE '\\')
+          ORDER BY id DESC
+          LIMIT 4
+        `).all(userId, like, like, like)
+      : [];
+
+    res.json({
+      query: rawQ,
+      projects,
+      topics,
+      tasks,
+      competitors,
+    });
+  });
+
   return router;
 }
