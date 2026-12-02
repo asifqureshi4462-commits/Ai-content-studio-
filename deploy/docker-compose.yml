@@ -1,0 +1,39 @@
+services:
+  studio:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: ai-creator-growth-studio
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - TIMEZONE=Asia/Kolkata
+    volumes:
+      - studio_data:/app/data
+      - studio_storage:/app/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: studio-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    depends_on:
+      studio:
+        condition: service_healthy
+
+volumes:
+  studio_data:
+  studio_storage:

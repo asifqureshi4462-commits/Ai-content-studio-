@@ -1,0 +1,6 @@
+{
+  "name": "AI Creator Growth Studio",
+  "description": "Personal AI social media growth, video analysis, SEO, and approval-gated publishing platform for YouTube, Instagram, and Facebook.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
